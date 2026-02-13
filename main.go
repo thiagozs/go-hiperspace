@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"flag"
 	"image"
 	"image/color"
 	"log"
@@ -20,12 +21,27 @@ import (
 //go:embed interstellar.kage
 var shaderSrc []byte
 
+//go:embed assets/NotoEmoji-Regular.ttf
+var emojiFontBytes []byte
+
+var emojiList = []string{
+	"🚀", "🛸", "✨", "🪐", "🌟",
+	"👾", "👽", "🌍",
+	"🌙", "🌚", "🌝", "🌞",
+}
+
 const (
 	screenWidth  = 1280
 	screenHeight = 720
-	numStars     = 3000
 	maxDepth     = 1000.0
-	maxSpeed     = 8.0
+)
+
+var (
+	flagFullscreen bool
+	flagStars      int
+	flagMaxSpeed   float64
+	flagEngaged    string
+	flagDisengaged string
 )
 
 type Star struct {
@@ -43,31 +59,35 @@ type Game struct {
 	textPoints []TextPoint
 
 	speed      float64
+	maxSpeed   float64
 	warpFactor float64
 
-	canvas   *ebiten.Image
-	shader   *ebiten.Shader
-	fontFace font.Face
+	canvas    *ebiten.Image
+	shader    *ebiten.Shader
+	fontFace  font.Face
+	emojiFace font.Face
 
-	engaged    bool
-	flashAlpha float64
-	time       float64
+	engaged        bool
+	flashAlpha     float64
+	time           float64
+	textEngaged    string
+	textDisengaged string
 }
 
 func NewGame() *Game {
-	rand.Seed(time.Now().UnixNano())
 
 	shader, err := ebiten.NewShader(shaderSrc)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	tt, err := opentype.Parse(goregular.TTF)
+	// Fonte normal
+	ttRegular, err := opentype.Parse(goregular.TTF)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	face, err := opentype.NewFace(tt, &opentype.FaceOptions{
+	regularFace, err := opentype.NewFace(ttRegular, &opentype.FaceOptions{
 		Size:    72,
 		DPI:     72,
 		Hinting: font.HintingFull,
@@ -76,12 +96,31 @@ func NewGame() *Game {
 		log.Fatal(err)
 	}
 
+	// Fonte emoji
+	ttEmoji, err := opentype.Parse(emojiFontBytes)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	emojiFace, err := opentype.NewFace(ttEmoji, &opentype.FaceOptions{
+		Size:    96,
+		DPI:     72,
+		Hinting: font.HintingFull,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	g := &Game{
-		speed:    4,
-		stars:    make([]Star, numStars),
-		canvas:   ebiten.NewImage(screenWidth, screenHeight),
-		shader:   shader,
-		fontFace: face,
+		speed:          4,
+		maxSpeed:       flagMaxSpeed,
+		stars:          make([]Star, flagStars),
+		canvas:         ebiten.NewImage(screenWidth, screenHeight),
+		shader:         shader,
+		fontFace:       regularFace,
+		emojiFace:      emojiFace,
+		textEngaged:    flagEngaged,
+		textDisengaged: flagDisengaged,
 	}
 
 	for i := range g.stars {
@@ -100,12 +139,67 @@ func newStar() Star {
 	}
 }
 
+// func (g *Game) generateTextPoints(message string) []TextPoint {
+
+// 	meas := &font.Drawer{Face: g.fontFace}
+// 	textWidth := meas.MeasureString(message).Ceil()
+// 	ascent := g.fontFace.Metrics().Ascent.Ceil()
+// 	descent := g.fontFace.Metrics().Descent.Ceil()
+// 	textHeight := ascent + descent
+
+// 	pad := 8
+// 	wImg := textWidth + pad*2
+// 	hImg := textHeight + pad*2
+
+// 	rgba := image.NewRGBA(image.Rect(0, 0, wImg, hImg))
+
+// 	d := &font.Drawer{
+// 		Dst:  rgba,
+// 		Src:  image.NewUniform(color.White),
+// 		Face: g.fontFace,
+// 	}
+
+// 	d.Dot = fixed.P(pad, pad+ascent)
+// 	d.DrawString(message)
+
+// 	points := []TextPoint{}
+// 	w, h := wImg, hImg
+
+// 	for y := 0; y < h; y += 3 {
+// 		for x := 0; x < w; x += 3 {
+// 			_, _, _, a := rgba.At(x, y).RGBA()
+// 			if a > 0 {
+// 				points = append(points, TextPoint{
+// 					x:  float64(x - w/2),
+// 					y:  float64(y - h/2),
+// 					z:  maxDepth * 1.2,
+// 					pz: maxDepth * 1.2,
+// 				})
+// 			}
+// 		}
+// 	}
+
+//		return points
+//	}
 func (g *Game) generateTextPoints(message string) []TextPoint {
 
-	meas := &font.Drawer{Face: g.fontFace}
+	// Detectar se é emoji (simples heurística)
+	useEmoji := false
+	if len([]rune(message)) == 1 {
+		useEmoji = true
+	}
+
+	var face font.Face
+	if useEmoji {
+		face = g.emojiFace
+	} else {
+		face = g.fontFace
+	}
+
+	meas := &font.Drawer{Face: face}
 	textWidth := meas.MeasureString(message).Ceil()
-	ascent := g.fontFace.Metrics().Ascent.Ceil()
-	descent := g.fontFace.Metrics().Descent.Ceil()
+	ascent := face.Metrics().Ascent.Ceil()
+	descent := face.Metrics().Descent.Ceil()
 	textHeight := ascent + descent
 
 	pad := 8
@@ -117,22 +211,21 @@ func (g *Game) generateTextPoints(message string) []TextPoint {
 	d := &font.Drawer{
 		Dst:  rgba,
 		Src:  image.NewUniform(color.White),
-		Face: g.fontFace,
+		Face: face,
 	}
 
 	d.Dot = fixed.P(pad, pad+ascent)
 	d.DrawString(message)
 
 	points := []TextPoint{}
-	w, h := wImg, hImg
 
-	for y := 0; y < h; y += 3 {
-		for x := 0; x < w; x += 3 {
+	for y := 0; y < hImg; y += 3 {
+		for x := 0; x < wImg; x += 3 {
 			_, _, _, a := rgba.At(x, y).RGBA()
 			if a > 0 {
 				points = append(points, TextPoint{
-					x:  float64(x - w/2),
-					y:  float64(y - h/2),
+					x:  float64(x - wImg/2),
+					y:  float64(y - hImg/2),
 					z:  maxDepth * 1.2,
 					pz: maxDepth * 1.2,
 				})
@@ -149,7 +242,25 @@ func (g *Game) Update() error {
 
 	acceleration := 0.15
 
-	// Aceleração suave
+	lastEmoji := ""
+
+	if ebiten.IsKeyPressed(ebiten.KeyE) {
+		if len(emojiList) > 0 {
+
+			var randomEmoji string
+			for {
+				randomEmoji = emojiList[rand.Intn(len(emojiList))]
+				if randomEmoji != lastEmoji {
+					break
+				}
+			}
+
+			lastEmoji = randomEmoji
+			g.textPoints = g.generateTextPoints(randomEmoji)
+			g.flashAlpha = 0.6
+		}
+	}
+
 	if ebiten.IsKeyPressed(ebiten.KeyW) {
 		g.speed += acceleration
 	}
@@ -157,16 +268,14 @@ func (g *Game) Update() error {
 		g.speed -= acceleration
 	}
 
-	// Limite físico
 	if g.speed < 0.5 {
 		g.speed = 0.5
 	}
-	if g.speed > maxSpeed {
-		g.speed = maxSpeed
+	if g.speed > g.maxSpeed {
+		g.speed = g.maxSpeed
 	}
 
-	// Warp visual limitado (0 → 0.8)
-	g.warpFactor = g.speed / maxSpeed
+	g.warpFactor = g.speed / g.maxSpeed
 	if g.warpFactor > 0.8 {
 		g.warpFactor = 0.8
 	}
@@ -178,16 +287,15 @@ func (g *Game) Update() error {
 	// Hyperdrive trigger
 	if !g.engaged && g.speed >= 6 {
 		g.engaged = true
-		g.textPoints = g.generateTextPoints("HYPERDRIVE ENGAGED")
+		g.textPoints = g.generateTextPoints(g.textEngaged)
 		g.flashAlpha = 1.0
 	}
 	if g.engaged && g.speed <= 4.5 {
 		g.engaged = false
-		g.textPoints = g.generateTextPoints("HYPERDRIVE DISENGAGED")
+		g.textPoints = g.generateTextPoints(g.textDisengaged)
 		g.flashAlpha = 1.0
 	}
 
-	// Fade flash
 	if g.flashAlpha > 0 {
 		g.flashAlpha -= 0.04
 		if g.flashAlpha < 0 {
@@ -195,7 +303,6 @@ func (g *Game) Update() error {
 		}
 	}
 
-	// Update stars
 	for i := range g.stars {
 		g.stars[i].z -= g.speed
 		if g.stars[i].z <= 1 {
@@ -205,7 +312,6 @@ func (g *Game) Update() error {
 		}
 	}
 
-	// Update text warp
 	for i := range g.textPoints {
 		accel := 1 + math.Pow((maxDepth-g.textPoints[i].z)/maxDepth, 2)*2
 		g.textPoints[i].z -= g.speed * accel
@@ -225,14 +331,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	cx := float64(screenWidth) / 2
 	cy := float64(screenHeight) / 2
 
-	// Shake controlado
 	if g.speed > 6 {
 		shake := math.Pow(g.speed-6, 1.2) * 2
 		cx += (rand.Float64() - 0.5) * shake
 		cy += (rand.Float64() - 0.5) * shake
 	}
 
-	// Stars
 	for i := range g.stars {
 
 		s := &g.stars[i]
@@ -259,18 +363,15 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		brightness := uint8(255 - (s.z/maxDepth)*255)
 		col := color.RGBA{brightness, brightness, brightness, 255}
 
-		//ebitenutil.DrawLine(g.canvas, prevX,
-		// prevY, screenX, screenY, col)
-
 		vector.StrokeLine(
 			g.canvas,
 			float32(prevX),
 			float32(prevY),
 			float32(screenX),
 			float32(screenY),
-			1, // espessura
+			1,
 			col,
-			false, // anti-alias (false = mais performance)
+			false,
 		)
 	}
 
@@ -296,15 +397,16 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 		if screenX >= 0 && screenX < screenWidth &&
 			screenY >= 0 && screenY < screenHeight {
+
 			vector.StrokeLine(
 				g.canvas,
 				float32(prevX),
 				float32(prevY),
 				float32(screenX),
 				float32(screenY),
-				1, // espessura
+				1,
 				col,
-				false, // anti-alias (false = mais performance)
+				false,
 			)
 		}
 	}
@@ -318,7 +420,6 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	screen.DrawRectShader(screenWidth, screenHeight, g.shader, opts)
 
-	// Flash overlay
 	if g.flashAlpha > 0 {
 		flash := ebiten.NewImage(screenWidth, screenHeight)
 		flash.Fill(color.RGBA{
@@ -334,8 +435,27 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 }
 
 func main() {
+
+	flag.IntVar(&flagStars, "stars", 3000, "Number of stars")
+	flag.Float64Var(&flagMaxSpeed, "maxspeed", 8.0, "Maximum speed")
+	flag.StringVar(&flagEngaged, "engaged", "", "Text when hyperdrive starts")
+	flag.StringVar(&flagDisengaged, "disengaged", "", "Text when hyperdrive stops")
+	flag.Parse()
+
+	// 🔹 Textos padrão se não informados
+	if flagEngaged == "" {
+		flagEngaged = "HYPERDRIVE ENGAGED"
+	}
+	if flagDisengaged == "" {
+		flagDisengaged = "HYPERDRIVE DISENGAGED"
+	}
+
+	// 🔹 Iniciar em janela normal
 	ebiten.SetWindowSize(screenWidth, screenHeight)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetWindowTitle("INTERSTELLAR ABSOLUTE WARP")
+
+	rand.Seed(time.Now().UnixNano())
 
 	if err := ebiten.RunGame(NewGame()); err != nil {
 		log.Fatal(err)
