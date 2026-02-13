@@ -1,0 +1,54 @@
+package main
+
+var Time float
+var Speed float
+
+func Fragment(position vec4, texCoord vec2, color vec4) vec4 {
+
+    center := vec2(0.5, 0.5)
+    dir := texCoord - center
+    dist := length(dir)
+
+    // ⭐ Pegar cor original SEM deslocar UV
+    col := imageSrc0At(texCoord)
+
+    // 🌈 Aberração cromática leve (sem deslocamento agressivo)
+    chroma := dir * 0.003 * Speed
+
+    r := imageSrc0At(texCoord + chroma).r
+    g := imageSrc0At(texCoord).g
+    b := imageSrc0At(texCoord - chroma).b
+
+    col = vec4(r, g, b, 1.0)
+
+    // ✨ Bloom
+    blur := vec4(0.0)
+    blurOffset := 1.2 / 720.0
+
+    for x := -2; x <= 2; x++ {
+        for y := -2; y <= 2; y++ {
+            blur += imageSrc0At(texCoord + vec2(float(x), float(y)) * blurOffset)
+        }
+    }
+
+    blur /= 25.0
+    col += blur * 0.7
+
+    // 🌀 Curvatura gravitacional visual (SEM mexer no UV)
+    warpFactor := smoothstep(0.0, 0.8, dist)
+    col *= 1.0 + warpFactor * Speed * 0.4
+
+    // 🌠 Lens flare no centro
+    flare := 1.0 - smoothstep(0.0, 0.4, dist)
+    col += vec4(flare * 0.4 * Speed)
+
+    // 🌌 Nebulosa procedural leve
+    noise := sin(texCoord.x*18.0 + Time*0.5) * sin(texCoord.y*14.0 + Time*0.3)
+    col.rgb += noise * 0.03
+
+    // 🎥 Vignette
+    vignette := smoothstep(1.1, 0.4, dist)
+    col *= vignette
+
+    return col
+}
