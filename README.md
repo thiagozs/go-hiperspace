@@ -2,7 +2,7 @@
 
 Pequeno projeto em Go usando Ebiten para simular um efeito de warp/"starfield".
 
-![Dooom fire Demo](./assets/starfield-hiperdrive.gif)
+![Startfield Hiperspace(./assets/starfield-hiperdrive.gif)
 
 ### Recursos
 
