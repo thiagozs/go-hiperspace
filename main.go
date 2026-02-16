@@ -27,8 +27,10 @@ var emojiFontBytes []byte
 var emojiList = []string{
 	"🚀", "🛸", "✨", "🪐", "🌟",
 	"👾", "👽", "🌍",
-	"🌙", "🌚", "🌝", "🌞",
+	"🌙", "🌝", "🌞",
 }
+
+var rng *rand.Rand
 
 const (
 	screenWidth  = 1280
@@ -132,58 +134,16 @@ func NewGame() *Game {
 
 func newStar() Star {
 	return Star{
-		x:  rand.Float64()*screenWidth - screenWidth/2,
-		y:  rand.Float64()*screenHeight - screenHeight/2,
-		z:  rand.Float64()*maxDepth + 1,
-		pz: rand.Float64()*maxDepth + 1,
+		x:  rng.Float64()*screenWidth - screenWidth/2,
+		y:  rng.Float64()*screenHeight - screenHeight/2,
+		z:  rng.Float64()*maxDepth + 1,
+		pz: rng.Float64()*maxDepth + 1,
 	}
 }
 
-// func (g *Game) generateTextPoints(message string) []TextPoint {
-
-// 	meas := &font.Drawer{Face: g.fontFace}
-// 	textWidth := meas.MeasureString(message).Ceil()
-// 	ascent := g.fontFace.Metrics().Ascent.Ceil()
-// 	descent := g.fontFace.Metrics().Descent.Ceil()
-// 	textHeight := ascent + descent
-
-// 	pad := 8
-// 	wImg := textWidth + pad*2
-// 	hImg := textHeight + pad*2
-
-// 	rgba := image.NewRGBA(image.Rect(0, 0, wImg, hImg))
-
-// 	d := &font.Drawer{
-// 		Dst:  rgba,
-// 		Src:  image.NewUniform(color.White),
-// 		Face: g.fontFace,
-// 	}
-
-// 	d.Dot = fixed.P(pad, pad+ascent)
-// 	d.DrawString(message)
-
-// 	points := []TextPoint{}
-// 	w, h := wImg, hImg
-
-// 	for y := 0; y < h; y += 3 {
-// 		for x := 0; x < w; x += 3 {
-// 			_, _, _, a := rgba.At(x, y).RGBA()
-// 			if a > 0 {
-// 				points = append(points, TextPoint{
-// 					x:  float64(x - w/2),
-// 					y:  float64(y - h/2),
-// 					z:  maxDepth * 1.2,
-// 					pz: maxDepth * 1.2,
-// 				})
-// 			}
-// 		}
-// 	}
-
-//		return points
-//	}
 func (g *Game) generateTextPoints(message string) []TextPoint {
 
-	// Detectar se é emoji (simples heurística)
+	// Detectar se é emoji
 	useEmoji := false
 	if len([]rune(message)) == 1 {
 		useEmoji = true
@@ -249,7 +209,7 @@ func (g *Game) Update() error {
 
 			var randomEmoji string
 			for {
-				randomEmoji = emojiList[rand.Intn(len(emojiList))]
+				randomEmoji = emojiList[rng.Intn(len(emojiList))]
 				if randomEmoji != lastEmoji {
 					break
 				}
@@ -284,7 +244,7 @@ func (g *Game) Update() error {
 		return ebiten.Termination
 	}
 
-	// Hyperdrive trigger
+	// Hyperdrive
 	if !g.engaged && g.speed >= 6 {
 		g.engaged = true
 		g.textPoints = g.generateTextPoints(g.textEngaged)
@@ -333,8 +293,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	if g.speed > 6 {
 		shake := math.Pow(g.speed-6, 1.2) * 2
-		cx += (rand.Float64() - 0.5) * shake
-		cy += (rand.Float64() - 0.5) * shake
+		cx += (rng.Float64() - 0.5) * shake
+		cy += (rng.Float64() - 0.5) * shake
 	}
 
 	for i := range g.stars {
@@ -455,7 +415,7 @@ func main() {
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetWindowTitle("INTERSTELLAR ABSOLUTE WARP")
 
-	rand.Seed(time.Now().UnixNano())
+	rng = rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	if err := ebiten.RunGame(NewGame()); err != nil {
 		log.Fatal(err)
