@@ -74,6 +74,7 @@ type Game struct {
 	time           float64
 	textEngaged    string
 	textDisengaged string
+	lastEmoji      string
 }
 
 func NewGame() *Game {
@@ -202,20 +203,18 @@ func (g *Game) Update() error {
 
 	acceleration := 0.15
 
-	lastEmoji := ""
-
 	if ebiten.IsKeyPressed(ebiten.KeyE) {
 		if len(emojiList) > 0 {
 
 			var randomEmoji string
 			for {
 				randomEmoji = emojiList[rng.Intn(len(emojiList))]
-				if randomEmoji != lastEmoji {
+				if randomEmoji != g.lastEmoji {
 					break
 				}
 			}
 
-			lastEmoji = randomEmoji
+			g.lastEmoji = randomEmoji
 			g.textPoints = g.generateTextPoints(randomEmoji)
 			g.flashAlpha = 0.6
 		}
@@ -402,7 +401,7 @@ func main() {
 	flag.StringVar(&flagDisengaged, "disengaged", "", "Text when hyperdrive stops")
 	flag.Parse()
 
-	// 🔹 Textos padrão se não informados
+	// Textos padrão se não informados
 	if flagEngaged == "" {
 		flagEngaged = "HYPERDRIVE ENGAGED"
 	}
@@ -410,7 +409,7 @@ func main() {
 		flagDisengaged = "HYPERDRIVE DISENGAGED"
 	}
 
-	// 🔹 Iniciar em janela normal
+	// Iniciar em janela normal
 	ebiten.SetWindowSize(screenWidth, screenHeight)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetWindowTitle("INTERSTELLAR ABSOLUTE WARP")
